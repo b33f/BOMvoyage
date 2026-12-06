@@ -4,7 +4,7 @@ This file lists the third-party Rust crates distributed inside the `bomvoyage`
 binary, and the license texts they carry. The copyright and license notices
 are retained here as those licenses require for redistribution.
 
-Crate count: 257. Generated from the crates' own manifests and
+Crate count: 272. Generated from the crates' own manifests and
 license files (see the crates.io package of each crate for its full source).
 
 ## License inventory
@@ -20,38 +20,37 @@ license files (see the crates.io package of each crate for its full source).
 
 ### `Apache-2.0`
 
-- arrow 54.3.1
-- arrow-arith 54.3.1
-- arrow-array 54.3.1
-- arrow-buffer 54.3.1
-- arrow-cast 54.3.1
-- arrow-data 54.3.1
-- arrow-ipc 54.3.1
-- arrow-ord 54.3.1
-- arrow-row 54.3.1
-- arrow-schema 54.3.1
-- arrow-select 54.3.1
-- arrow-string 54.3.1
-- flatbuffers 24.12.23
-- parquet 54.3.1
-- relate 1.0.1
-- relate-catalog 1.0.1
-- relate-core 1.0.1
-- relate-engine-api 1.0.1
-- relate-error 1.0.1
-- relate-executor 1.0.1
-- relate-front 1.0.1
-- relate-ir 1.0.1
-- relate-markdown 1.0.1
-- relate-model 1.0.1
-- relate-names 1.0.1
-- relate-ontology 1.0.1
-- relate-parser 1.0.1
-- relate-planner 1.0.1
-- relate-splitter 1.0.1
-- relate-storage 1.0.1
-- relate-write-local 1.0.1
-- thrift 0.17.0
+- arrow 60.1.0
+- arrow-arith 60.1.0
+- arrow-buffer 60.1.0
+- arrow-cast 60.1.0
+- arrow-cmp 60.1.0
+- arrow-data 60.1.0
+- arrow-ipc 60.1.0
+- arrow-ord 60.1.0
+- arrow-row 60.1.0
+- arrow-schema 60.1.0
+- arrow-select 60.1.0
+- arrow-string 60.1.0
+- flatbuffers 25.12.19
+- parquet 60.1.0
+- relate 1.5.0
+- relate-catalog 1.5.0
+- relate-core 1.5.0
+- relate-engine-api 1.5.0
+- relate-error 1.5.0
+- relate-executor 1.5.0
+- relate-front 1.5.0
+- relate-ir 1.5.0
+- relate-markdown 1.5.0
+- relate-model 1.5.0
+- relate-names 1.5.0
+- relate-ontology 1.5.0
+- relate-parser 1.5.0
+- relate-planner 1.5.0
+- relate-splitter 1.5.0
+- relate-storage 1.5.0
+- relate-write-local 1.5.0
 - zopfli 0.8.4
 
 ### `Apache-2.0 AND ISC`
@@ -68,17 +67,19 @@ license files (see the crates.io package of each crate for its full source).
 
 ### `Apache-2.0 OR MIT`
 
+- arrow-array 60.1.0
 - autocfg 1.5.1
+- const-oid 0.10.3
 - equivalent 1.0.3
 - fastrand 2.5.0
 - idna_adapter 1.2.2
 - indexmap 2.14.2
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - rustc-hash 2.1.3
 - utf8_iter 1.1.0
 - utf8parse 0.2.2
 - utf_types 1.0.0
-- zeroize 1.9.1
+- zeroize 1.9.2
 - zeroize_derive 1.5.0
 
 ### `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT`
@@ -99,6 +100,10 @@ license files (see the crates.io package of each crate for its full source).
 - snap 1.1.2
 - subtle 2.6.1
 
+### `BSL-1.0`
+
+- xxhash-rust 0.8.21
+
 ### `CC0-1.0`
 
 - tiny-keccak 2.0.2
@@ -118,16 +123,14 @@ license files (see the crates.io package of each crate for its full source).
 
 ### `MIT`
 
-- atoi 2.0.0
+- atoi 3.1.1
 - block2 0.6.2
 - bytes 1.12.1
 - cfg_aliases 0.2.2
 - crunchy 0.2.4
 - dashmap 6.2.1
-- generic-array 0.14.7
-- integer-encoding 3.0.4
 - libm 0.2.16
-- nix 0.31.3
+- nix 0.32.0
 - objc2 0.6.5
 - objc2-encode 4.1.0
 - ordered-float 5.5.1
@@ -139,9 +142,9 @@ license files (see the crates.io package of each crate for its full source).
 - slab 0.4.12
 - strsim 0.11.1
 - synstructure 0.14.0
-- twox-hash 1.6.3
+- twox-hash 2.1.5
 - winnow 1.0.5
-- zip 9.5.1
+- zip 9.9.0
 - zmij 1.0.23
 
 ### `MIT OR Apache-2.0`
@@ -154,46 +157,55 @@ license files (see the crates.io package of each crate for its full source).
 - anstyle-query 1.1.5
 - anstyle-wincon 3.0.11
 - arraydeque 0.5.1
-- base64 0.22.1
+- base64 0.23.1
 - bitflags 2.13.2
-- block-buffer 0.10.4
+- block-buffer 0.12.1
 - bumpalo 3.20.4
 - cc 1.11.2
 - cfg-if 1.0.5
 - chrono 0.4.45
 - chrono-tz 0.10.4
-- clap 4.6.7
-- clap_builder 4.6.7
-- clap_derive 4.6.7
-- clap_lex 1.1.1
+- clap 4.6.10
+- clap_builder 4.6.10
+- clap_derive 4.6.9
+- clap_lex 1.1.2
 - colorchoice 1.0.5
 - const-random 0.1.18
 - const-random-macro 0.1.16
+- cookie 0.18.3
+- cookie_store 0.22.1
 - core-foundation-sys 0.8.7
-- cpufeatures 0.2.17
+- cpufeatures 0.3.1
 - crc32fast 1.5.5
 - crossbeam-utils 0.8.23
-- crypto-common 0.1.7
-- ctrlc 3.5.2
-- digest 0.10.7
+- crypto-common 0.2.2
+- ctrlc 3.5.3
+- deranged 0.5.9
+- digest 0.11.3
 - displaydoc 0.2.7
+- document-features 0.2.12
 - errno 0.3.15
-- filetime 0.2.29
+- filetime 0.2.30
 - find-msvc-tools 0.1.15
 - flate2 1.1.11
 - form_urlencoded 1.2.2
-- fs4 0.8.4
+- fs4 1.1.0
 - futures-core 0.3.34
 - futures-task 0.3.34
 - futures-util 0.3.34
+- getrandom 0.2.17
+- getrandom 0.3.4
 - getrandom 0.4.3
 - half 2.7.1
 - hash32 0.3.1
+- hashbrown 0.14.5
 - hashbrown 0.17.1
 - hashlink 0.12.2
 - heapless 0.8.0
 - heck 0.5.0
+- http 1.5.0
 - httparse 1.10.1
+- hybrid-array 0.4.15
 - iana-time-zone 0.1.65
 - iana-time-zone-haiku 0.1.2
 - idna 1.1.0
@@ -207,20 +219,19 @@ license files (see the crates.io package of each crate for its full source).
 - lexical-write-float 1.0.6
 - lexical-write-integer 1.0.6
 - libc 0.2.191
+- litrs 1.0.1
 - lock_api 0.4.14
 - log 0.4.35
-- num 0.4.3
-- num-bigint 0.4.8
+- num-bigint 0.5.1
 - num-complex 0.4.6
+- num-conv 0.2.2
 - num-integer 0.1.47
-- num-iter 0.1.46
-- num-rational 0.4.2
 - num-traits 0.2.19
 - once_cell 1.21.4
 - once_cell_polyfill 1.70.2
 - parking_lot_core 0.9.12
-- paste 1.0.15
 - percent-encoding 2.3.2
+- powerfmt 0.2.1
 - ppv-lite86 0.2.21
 - proc-macro2 1.0.107
 - quote 1.0.47
@@ -230,7 +241,7 @@ license files (see the crates.io package of each crate for its full source).
 - regex 1.13.1
 - regex-automata 0.4.18
 - regex-syntax 0.8.11
-- rstar 0.12.2
+- rstar 0.13.1
 - rustc_version 0.4.1
 - rustls-pki-types 1.16.0
 - rustversion 1.0.23
@@ -244,25 +255,30 @@ license files (see the crates.io package of each crate for its full source).
 - serde_derive 1.0.229
 - serde_json 1.0.154
 - serde_spanned 1.1.3
-- sha2 0.10.9
+- sha2 0.11.3
 - shlex 2.0.1
 - siphasher 1.0.4
 - smallvec 1.16.5
 - stable_deref_trait 1.2.1
-- static_assertions 1.1.0
+- syn 2.0.119
 - syn 3.0.10
 - tar 0.4.46
 - tempfile 3.27.0
 - thiserror 2.0.21
 - thiserror-impl 2.0.21
-- toml 1.2.1+spec-1.1.0
+- time 0.3.55
+- time-core 0.1.9
+- time-macros 0.2.32
+- toml 1.2.3+spec-1.1.0
 - toml_datetime 1.1.3+spec-1.1.0
-- toml_parser 1.1.5+spec-1.1.0
+- toml_parser 1.1.7+spec-1.1.0
 - toml_writer 1.2.0+spec-1.1.0
 - typed-path 0.13.0
 - typenum 1.20.1
-- ureq 2.12.1
+- ureq 3.5.2
+- ureq-proto 0.7.1
 - url 2.5.8
+- utf8-zero 0.8.1
 - version_check 0.9.5
 - wasm-bindgen 0.2.130
 - wasm-bindgen-macro 0.2.130
@@ -275,6 +291,7 @@ license files (see the crates.io package of each crate for its full source).
 - windows-link 0.2.1
 - windows-result 0.4.1
 - windows-strings 0.5.1
+- windows-sys 0.52.0
 - windows-sys 0.61.2
 - windows-targets 0.52.6
 - windows_aarch64_gnullvm 0.52.6
@@ -287,9 +304,9 @@ license files (see the crates.io package of each crate for its full source).
 - windows_x86_64_msvc 0.52.6
 - xattr 1.7.0
 
-
 ### `MIT OR Apache-2.0 OR LGPL-2.1-or-later`
 
+- r-efi 5.3.0
 - r-efi 6.0.0
 
 ### `MIT OR Zlib OR Apache-2.0`
