@@ -1,0 +1,38 @@
+# Auto-approve and auto-merge Dependabot dependency bumps. Merge is still
+# gated on the full required check set (branch protection): build + test on
+# all three OSes, lint, CodeQL, and the cargo-deny `deps` supply-chain gate.
+# Human-authored PRs are untouched — they keep normal review.
+name: Dependabot auto-merge
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  auto-merge:
+    # Dependabot PRs only.
+    if: github.actor == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Approve and enable auto-merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: |
+          # Both steps must be idempotent: this also fires on every push to
+          # an open Dependabot PR (synchronize), where approve/auto-merge may
+          # already be in place.
+          state=$(gh pr view "$PR_URL" --json reviewDecision,autoMergeRequest \
+            --jq '"\(.reviewDecision) \(.autoMergeRequest)"')
+          echo "PR state: $state"
+          case "$state" in
+            APPROVED*) ;;
+            *) gh pr review --approve "$PR_URL" ;;
+          esac
+          case "$state" in
+            *ENABLED) ;;
+            *) gh pr merge --auto --squash "$PR_URL" ;;
+          esac
