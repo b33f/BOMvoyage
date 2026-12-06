@@ -1449,9 +1449,9 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "relate"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19c147e1d107458b577e56492e09ca904cd384f6fe2ace8a179f65ff487fb3fe"
+checksum = "7bffbf36b7356780920877759639ab2aae538ee25f384da6452196423cb885c7"
 dependencies = [
  "indexmap",
  "relate-catalog",
@@ -1476,9 +1476,9 @@ dependencies = [
 
 [[package]]
 name = "relate-catalog"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c373eceac61196eead5a2196f74bb46b637e46c5350dbfc89848760bb767f262"
+checksum = "156ecd9827fa6841d434270d1f8b8727b0c89ac3222f9ed2306ce19a32394620"
 dependencies = [
  "relate-core",
  "relate-model",
@@ -1487,9 +1487,9 @@ dependencies = [
 
 [[package]]
 name = "relate-core"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8d3e6803179db54df0aaee84d0f3c8248b8c7b4dea8ccd76cafab830942e7bd"
+checksum = "4d07d4998de76e866ac66c435b4c6f4cf065c7ebaf87a6a94d5e3280bba71542"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -1503,9 +1503,9 @@ dependencies = [
 
 [[package]]
 name = "relate-engine-api"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5301da714318a06d14872a0998aebad0d740f35bf6a03ffe50443935238ca21"
+checksum = "653a74988744d7a03456131820d642298bd4c615faf96f4211f957179a03d329"
 dependencies = [
  "relate-catalog",
  "relate-core",
@@ -1520,9 +1520,9 @@ dependencies = [
 
 [[package]]
 name = "relate-error"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4c02a815db5f5a7b2b736700a8cd4cab5637ac7752d89e657cc357ea1d6afe2a"
+checksum = "06917dcc37d737dbcdb1a7443ac1a025d347d6b561803c69d1daf302fdfa1e24"
 dependencies = [
  "relate-core",
  "relate-parser",
@@ -1530,9 +1530,9 @@ dependencies = [
 
 [[package]]
 name = "relate-executor"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "673a5da7103fac0d1860e1db374392bd56e71a982c23f1b1a3a317a4ec9649a0"
+checksum = "2881a2c88918f484b939e17406c1a00cacd6aa54a46cde8a6be85d21b5862c06"
 dependencies = [
  "chrono",
  "dashmap",
@@ -1561,9 +1561,9 @@ dependencies = [
 
 [[package]]
 name = "relate-front"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7ea40656e7505efaa91f52cc0e922fd9714008e64fba60a6b1ac1b2b19d6a548"
+checksum = "2cb91a0f189492347056c7af8a0db4081fbbf60017675a5c341cfa67379a59c5"
 dependencies = [
  "relate-core",
  "relate-error",
@@ -1576,9 +1576,9 @@ dependencies = [
 
 [[package]]
 name = "relate-ir"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "415ffd36cf0aa924ed9803a59a6355235e448a92035b067f12489712afe8bd8e"
+checksum = "736bf20cae4f0a7b4b649f487d72f38b41ca3a6a03ffa7461b08fcb94c3392a9"
 dependencies = [
  "relate-core",
  "relate-names",
@@ -1587,20 +1587,21 @@ dependencies = [
 
 [[package]]
 name = "relate-markdown"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adb87f0888d7163a5c6175801378af4ff56f64d48d9b81d46c7391e22c218977"
+checksum = "c64f2afb40f39893fabf3a46dfa0e1d27867bcad88a3ee3bcf1487a9200036d6"
 dependencies = [
  "relate-core",
  "saphyr-parser",
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]
 name = "relate-model"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b458831618ea3cb957d8ec832e5286d6c4e5e6882de24577906e623279e8c8"
+checksum = "578b88c8a159e088ca681621b8c0292d0634dd63f27fd402f0212d5e970251c2"
 dependencies = [
  "chrono",
  "indexmap",
@@ -1610,15 +1611,15 @@ dependencies = [
 
 [[package]]
 name = "relate-names"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07771fb31bb4f52aa58067eb822680b833c3ad44cf63a42a5760bfa5bb32f9c8"
+checksum = "b33e7676a4f77997093348db181e4f4ac191935d6acb6d440cdef1089425c19e"
 
 [[package]]
 name = "relate-ontology"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6237a68404fd8aa114eb9a7b8e58906a90250ca686adda5beb408711a5d9de05"
+checksum = "2d4b27cf41c052a7ada8da13743a92c6b1e83b2b0e8c332636852c3514d274a1"
 dependencies = [
  "indexmap",
  "relate-core",
@@ -1633,9 +1634,9 @@ dependencies = [
 
 [[package]]
 name = "relate-parser"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fcf69e5eedc18fa80f92f3ebd90ceba04b5c6f3ed5c704e1cc0632d6d311d58e"
+checksum = "0bd14916264ac3385889c0730d305e376c50182f6638e5992676be9299eaacf8"
 dependencies = [
  "relate-model",
  "relate-names",
@@ -1643,9 +1644,9 @@ dependencies = [
 
 [[package]]
 name = "relate-planner"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d88a42ae564d26640a5451c56bf93e4b78fac99e3b5f8ddddefb7b7ca08c1c84"
+checksum = "1120734d376b89778fd1a704c3b8261392d487f62c43fcb4b3d9bfad6cfeb735"
 dependencies = [
  "relate-catalog",
  "relate-core",
@@ -1658,15 +1659,15 @@ dependencies = [
 
 [[package]]
 name = "relate-splitter"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d7eea3504936b1d5873b2ac224723b546594beecc87eef7006d9b5ba209b40c"
+checksum = "a9fa1344b5d5f92cd88b26e5f18a9eb926500b4bafe43667d109e857ca6c3cbf"
 
 [[package]]
 name = "relate-storage"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6caf6f3135b6599f2f1b319e4f8a2743abf437cb9018c0e7658080b2c6b5b91"
+checksum = "bbeb43a62bb51f23dd70fadaf5d553ba70c23600528c0dd1bbe86399589512f0"
 dependencies = [
  "arrow",
  "bytes",
@@ -1689,9 +1690,9 @@ dependencies = [
 
 [[package]]
 name = "relate-write-local"
-version = "1.2.0"
+version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "148af3394bcf1b1fd3e06e26068120fe4d408f6f57c961c2f2a9f9a0b116d0db"
+checksum = "fafa26710c21ec8b702adc2e4b6531a0a0b0e8991e3a99f40203309dc0004444"
 dependencies = [
  "relate-core",
  "relate-engine-api",
@@ -1714,9 +1715,9 @@ dependencies = [
 
 [[package]]
 name = "rstar"
-version = "0.12.2"
+version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "421400d13ccfd26dfa5858199c30a5d76f9c54e0dba7575273025b43c5175dbb"
+checksum = "90e7279515baf3838062fa9c495a408bc2f3abbf9cd2ac8c2d4108b90fa29b89"
 dependencies = [
  "heapless",
  "num-traits",
@@ -1874,6 +1875,8 @@ version = "1.0.154"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
 dependencies = [
+ "foldhash",
+ "indexmap",
  "itoa",
  "memchr",
  "serde",
