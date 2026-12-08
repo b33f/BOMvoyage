@@ -109,9 +109,10 @@ jobs:
         with:
           name: BOMvoyage ${{ github.ref_name }}
           body: |
-            First release — temporal SBOM generator and explorer, powered by RelateDB.
+            Temporal SBOM generator and explorer, powered by RelateDB.
 
-            Binaries for Linux, macOS (Apple silicon + Intel) and Windows, with SHA-256 checksums.
-            See the README for install and usage.
+            Binaries for Linux, macOS (Apple silicon + Intel) and Windows, with SHA-256 checksums
+            and build provenance attestations. See the README for install and usage.
+          generate_release_notes: true
           files: dist/*
           fail_on_unmatched_files: true
