@@ -4,7 +4,7 @@ This file lists the third-party Rust crates distributed inside the `bomvoyage`
 binary, and the license texts they carry. The copyright and license notices
 are retained here as those licenses require for redistribution.
 
-Crate count: 272. Generated from the crates' own manifests and
+Crate count: 279. Generated from the crates' own manifests and
 license files (see the crates.io package of each crate for its full source).
 
 ## License inventory
@@ -63,7 +63,7 @@ license files (see the crates.io package of each crate for its full source).
 
 ### `Apache-2.0 OR ISC OR MIT`
 
-- rustls 0.23.46
+- rustls 0.23.48
 
 ### `Apache-2.0 OR MIT`
 
@@ -111,6 +111,7 @@ license files (see the crates.io package of each crate for its full source).
 ### `CC0-1.0 OR MIT-0 OR Apache-2.0`
 
 - constant_time_eq 0.6.1
+- dunce 1.0.5
 
 ### `CDLA-Permissive-2.0`
 
@@ -121,6 +122,14 @@ license files (see the crates.io package of each crate for its full source).
 - rustls-webpki 0.103.17
 - untrusted 0.9.0
 
+### `ISC AND (Apache-2.0 OR ISC)`
+
+- aws-lc-rs 1.19.0
+
+### `ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)`
+
+- aws-lc-sys 0.47.0
+
 ### `MIT`
 
 - atoi 3.1.1
@@ -129,6 +138,7 @@ license files (see the crates.io package of each crate for its full source).
 - cfg_aliases 0.2.2
 - crunchy 0.2.4
 - dashmap 6.2.1
+- fs_extra 1.3.0
 - libm 0.2.16
 - nix 0.32.0
 - objc2 0.6.5
@@ -169,6 +179,7 @@ license files (see the crates.io package of each crate for its full source).
 - clap_builder 4.6.10
 - clap_derive 4.6.9
 - clap_lex 1.1.2
+- cmake 0.1.58
 - colorchoice 1.0.5
 - const-random 0.1.18
 - const-random-macro 0.1.16
@@ -211,6 +222,7 @@ license files (see the crates.io package of each crate for its full source).
 - idna 1.1.0
 - is_terminal_polyfill 1.70.2
 - itoa 1.0.19
+- jobserver 0.1.35
 - js-sys 0.3.107
 - lexical-core 1.0.6
 - lexical-parse-float 1.0.6
@@ -231,6 +243,7 @@ license files (see the crates.io package of each crate for its full source).
 - once_cell_polyfill 1.70.2
 - parking_lot_core 0.9.12
 - percent-encoding 2.3.2
+- pkg-config 0.3.34
 - powerfmt 0.2.1
 - ppv-lite86 0.2.21
 - proc-macro2 1.0.107
@@ -253,7 +266,7 @@ license files (see the crates.io package of each crate for its full source).
 - serde 1.0.229
 - serde_core 1.0.229
 - serde_derive 1.0.229
-- serde_json 1.0.154
+- serde_json 1.0.157
 - serde_spanned 1.1.3
 - sha2 0.11.3
 - shlex 2.0.1
@@ -275,8 +288,8 @@ license files (see the crates.io package of each crate for its full source).
 - toml_writer 1.2.0+spec-1.1.0
 - typed-path 0.13.0
 - typenum 1.20.1
-- ureq 3.5.2
-- ureq-proto 0.7.1
+- ureq 3.6.0
+- ureq-proto 0.7.2
 - url 2.5.8
 - utf8-zero 0.8.1
 - version_check 0.9.5
