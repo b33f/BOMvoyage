@@ -134,8 +134,10 @@ findings:
   HTML-escaped before rendering.
 - **CI is supply-chain hardened**: every GitHub Action is pinned to a **full
   commit SHA** (never a movable tag or branch), workflows run least-privilege
-  (`contents: read` everywhere except the release job's `contents: write`),
-  checkouts do not persist git credentials, jobs run under timeouts, and
+  (`contents: read` everywhere except the release job's and the Dependabot
+  auto-merge job's `contents: write` — the latter because enabling auto-merge
+  requires the actor to be allowed to merge), checkouts do not persist git
+  credentials, jobs run under timeouts, and
   Dependabot watches both the actions and the Rust crate graph (Cargo.lock is
   committed, so builds are `--locked` against pinned, checksummed versions).
   A `cargo-deny` CI job enforces RustSec advisories and restricts dependency
