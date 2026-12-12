@@ -15,7 +15,7 @@ pub type Row = BTreeMap<String, Value>;
 pub fn rows_param(rows: &[Row]) -> BTreeMap<String, Value> {
     let list: Vec<Value> = rows
         .iter()
-        .map(|row| Value::Map(row.clone().into()))
+        .map(|row| Value::Map(std::sync::Arc::new(row.clone().into())))
         .collect();
     let mut params = BTreeMap::new();
     params.insert("rows".to_string(), Value::List(list.into()));
