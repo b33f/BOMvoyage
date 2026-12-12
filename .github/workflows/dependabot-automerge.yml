@@ -1,38 +1,139 @@
-# Auto-approve and auto-merge Dependabot dependency bumps. Merge is still
-# gated on the full required check set (branch protection): build + test on
-# all three OSes, lint, CodeQL, and the cargo-deny `deps` supply-chain gate.
-# Human-authored PRs are untouched — they keep normal review.
+# Auto-approve and auto-merge Dependabot dependency bumps — with a cool-off
+# window against publish-and-poison supply-chain attacks.
+#
+# Before approving or merging anything, this workflow looks up every
+# dependency version the PR *introduces* (direct and transitive, from the
+# new side of the Cargo.lock diff) on crates.io and requires each one to
+# have been published at least COOL_OFF_HOURS ago. A malicious release is
+# usually yanked within hours of being noticed; making new versions wait
+# out the window before they can enter the lockfile means an attack
+# release is likely to be gone before this repo ever merges it. PRs still
+# cooling off are simply skipped — the daily schedule tick re-checks them,
+# so they merge automatically once their versions are old enough.
+#
+# Fail closed: a version that cannot be resolved on crates.io (API outage,
+# removed version) blocks the merge rather than bypassing the window.
+#
+# Merge is still gated on the full required check set (branch protection):
+# build + test on all three OSes, lint, CodeQL, and the cargo-deny `deps`
+# supply-chain gate. Human-authored PRs are untouched — they keep normal
+# review.
 name: Dependabot auto-merge
 
-on: pull_request
+on:
+  pull_request:
+  schedule:
+    # Daily tick so PRs whose cool-off has elapsed merge without needing a
+    # fresh event on the PR.
+    - cron: "37 2 * * *"
 
 permissions:
   contents: read
   pull-requests: write
 
+env:
+  COOL_OFF_HOURS: "72"
+
 jobs:
   auto-merge:
-    # Dependabot PRs only.
-    if: github.actor == 'dependabot[bot]'
+    # Dependabot PRs on pull_request events; every open Dependabot PR on the
+    # scheduled tick.
+    if: github.actor == 'dependabot[bot]' || github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - name: Approve and enable auto-merge
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Approve and enable auto-merge (after cool-off)
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_URL: ${{ github.event.pull_request.html_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          # Both steps must be idempotent: this also fires on every push to
-          # an open Dependabot PR (synchronize), where approve/auto-merge may
-          # already be in place.
-          state=$(gh pr view "$PR_URL" --json reviewDecision,autoMergeRequest \
-            --jq '"\(.reviewDecision) \(.autoMergeRequest)"')
-          echo "PR state: $state"
-          case "$state" in
-            APPROVED*) ;;
-            *) gh pr review --approve "$PR_URL" ;;
-          esac
-          case "$state" in
-            *ENABLED) ;;
-            *) gh pr merge --auto --squash "$PR_URL" ;;
-          esac
+          set -euo pipefail
+
+          # Approve and queue for squash auto-merge. Idempotent: also fires
+          # on every push to an open Dependabot PR (synchronize), where
+          # approve/auto-merge may already be in place.
+          approve_and_queue() {
+            local num="$1" url state
+            url=$(gh pr view "$num" --json url --jq .url)
+            state=$(gh pr view "$url" --json reviewDecision,autoMergeRequest \
+              --jq '"\(.reviewDecision) \(.autoMergeRequest)"')
+            case "$state" in
+              APPROVED*) ;;
+              *) gh pr review --approve "$url" ;;
+            esac
+            case "$state" in
+              *ENABLED) ;;
+              *) gh pr merge --auto --squash "$url" ;;
+            esac
+          }
+
+          check_pr() {
+            local num="$1" url base changed epoch age_h youngest ok name ver
+            url=$(gh pr view "$num" --json url --jq .url)
+            base=$(gh pr view "$num" --json baseRefName --jq .baseRefName)
+            git fetch -q origin "pull/$num/head:pr-$num"
+
+            # Dependency (name, version) pairs introduced by this PR: the new
+            # side of the Cargo.lock diff, keyed off the nearest preceding
+            # name line so version-only bumps are caught too.
+            changed=$(git diff --no-color "origin/$base...pr-$num" -- Cargo.lock |
+              awk '
+                /^[ +]name = "/  { name=$0; sub(/.*name = "/,"",name); sub(/".*/,"",name) }
+                /^\+version = "/ { ver=$0; sub(/.*version = "/,"",ver); sub(/".*/,"",ver); if (name != "") print name "\t" ver }
+              ' | sort -u)
+
+            if [ -z "$changed" ]; then
+              # Nothing new enters the lockfile (no-op or Cargo.toml-only
+              # edit) — no publish dates to wait out.
+              echo "PR #$num: no new dependency versions in Cargo.lock — approving."
+              approve_and_queue "$num"
+              return 0
+            fi
+
+            ok=1
+            youngest=999999
+            while IFS=$'\t' read -r name ver; do
+              epoch=$(curl -sS --max-time 30 --retry 3 -H \
+                "User-Agent: BOMvoyage-dependabot-cooloff (github-actions; repo: b33f/BOMvoyage)" \
+                "https://crates.io/api/v1/crates/$name" |
+                jq -r --arg v "$ver" 'first(.versions[] | select(.num == $v) |
+                  (.created_at | sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601))' || true)
+              if [ -z "$epoch" ] || [ "$epoch" = "null" ]; then
+                echo "PR #$num: could not resolve $name $ver on crates.io — fail closed."
+                ok=0
+                continue
+              fi
+              age_h=$(( ($(date -u +%s) - epoch) / 3600 ))
+              if [ "$age_h" -lt "$youngest" ]; then
+                youngest=$age_h
+              fi
+              if [ "$age_h" -lt "$COOL_OFF_HOURS" ]; then
+                echo "PR #$num: $name $ver published ${age_h}h ago (< ${COOL_OFF_HOURS}h) — still cooling off."
+                ok=0
+              else
+                echo "PR #$num: $name $ver published ${age_h}h ago — ok."
+              fi
+            done <<< "$changed"
+
+            if [ "$ok" -eq 1 ]; then
+              echo "PR #$num: youngest version is ${youngest}h old — cool-off passed."
+              approve_and_queue "$num"
+            else
+              echo "PR #$num: cool-off not satisfied — left unapproved; the daily tick will re-check."
+            fi
+          }
+
+          # Gather PR numbers to check: just this PR on pull_request events,
+          # all open Dependabot PRs on the daily schedule.
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            numbers=$(gh pr list --author "app/dependabot" --state open --json number --jq '.[].number')
+          else
+            numbers="$PR_NUMBER"
+          fi
+          for num in $numbers; do
+            check_pr "$num" || echo "PR #$num: check errored — skipped this run."
+          done
