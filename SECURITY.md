@@ -141,6 +141,19 @@ findings:
   A `cargo-deny` CI job enforces RustSec advisories and restricts dependency
   sources to crates.io (a git dependency cannot sneak into the graph).
   CodeQL scans the Rust code weekly for security findings.
+- **Dependency updates sit behind a 72-hour publish cool-off**: the Dependabot
+  auto-merge workflow resolves **every version a PR introduces** — direct
+  bumps and new transitive crates alike, taken from the new side of the
+  `Cargo.lock` diff — against crates.io and refuses to approve or merge until
+  each has been published for at least 72 hours (`COOL_OFF_HOURS` in
+  `.github/workflows/dependabot-automerge.yml`). A malicious release is
+  usually yanked within hours of being noticed, so a publish-and-poison
+  attack is likely to be gone before the window passes and the repo merges
+  it. The check **fails closed**: a version that cannot be resolved on
+  crates.io (API outage, removed release) blocks the merge rather than
+  bypassing it. PRs still cooling off are skipped and re-checked by a daily
+  scheduled tick, so they merge automatically once their versions are old
+  enough.
 - **Release binaries carry signed build provenance**: every release artifact is
   attested with a Sigstore-based build provenance statement from GitHub's
   public OIDC. Anyone can verify a downloaded binary was built by this
