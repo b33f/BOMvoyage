@@ -647,7 +647,7 @@ fn json_to_value(v: &serde_json::Value) -> Value {
             for (k, v) in o {
                 m.insert(k.clone(), json_to_value(v));
             }
-            Value::Map(m.into())
+            Value::Map(Arc::new(m.into()))
         }
     }
 }
