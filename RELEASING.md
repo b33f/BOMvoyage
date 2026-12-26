@@ -35,6 +35,12 @@ Do **not** change that matrix entry back to a `macos-13`-style runner — those
 labels are retired and the job sits queued forever, silently stalling the
 whole release (this happened to both v0.1.0 and the first v0.1.1 run).
 
+Both macOS targets build in **one** `macos-latest` job. Keep it that way:
+with a job per target, v0.2.6 stalled because the second macOS job was never
+allocated a runner ("not acquired by Runner of type hosted") and the whole
+release failed — fewer macOS runner acquisitions means fewer chances to sit
+in the queue.
+
 ## Release checklist (do these in order)
 
 1. **Bump the version in `Cargo.toml`** to match the tag you're about to cut.

@@ -16,41 +16,49 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-unknown-linux-gnu
+          - id: linux-x86_64
+            targets: x86_64-unknown-linux-gnu
             os: ubuntu-latest
             archive: tar.gz
-          - target: aarch64-unknown-linux-gnu
+          - id: linux-aarch64
+            targets: aarch64-unknown-linux-gnu
             os: ubuntu-latest
             archive: tar.gz
-          - target: aarch64-apple-darwin
-            os: macos-latest # Apple silicon
+          - id: macos
+            targets: aarch64-apple-darwin x86_64-apple-darwin
+            os: macos-latest # one Apple-silicon runner builds both slices; x86_64 is a cross-compile
+                             # (macos-13 Intel runners are retired). Sharing one runner avoids a
+                             # second macOS queue — v0.2.6 stalled because the Intel job never
+                             # got a runner allocated.
             archive: tar.gz
-          - target: x86_64-apple-darwin
-            os: macos-latest # cross-compiled on Apple silicon (macos-13 Intel runners are retired)
-            archive: tar.gz
-          - target: x86_64-pc-windows-msvc
+          - id: windows
+            targets: x86_64-pc-windows-msvc
             os: windows-latest
             archive: zip
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    name: build ${{ matrix.target }}
+    timeout-minutes: 90
+    name: build ${{ matrix.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.id }}
 
       - name: Install cross linker (linux aarch64)
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
+        if: matrix.id == 'linux-aarch64'
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
 
-      - name: Build release binary
-        run: cargo build --locked --release --target ${{ matrix.target }}
+      - name: Build release binaries
+        shell: bash
+        run: |
+          for t in ${{ matrix.targets }}; do
+            cargo build --locked --release --target "$t"
+          done
         env:
           CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
 
@@ -59,12 +67,14 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
-          STAGING="bomvoyage-v${VERSION}-${{ matrix.target }}"
-          mkdir "$STAGING"
-          cp "target/${{ matrix.target }}/release/bomvoyage" "$STAGING/"
-          cp README.md SECURITY.md LICENSE THIRDPARTY-NOTICES.md "$STAGING/"
-          tar czf "$STAGING.tar.gz" "$STAGING"
-          sha256sum "$STAGING.tar.gz" > "$STAGING.tar.gz.sha256"
+          for t in ${{ matrix.targets }}; do
+            STAGING="bomvoyage-v${VERSION}-${t}"
+            mkdir "$STAGING"
+            cp "target/${t}/release/bomvoyage" "$STAGING/"
+            cp README.md SECURITY.md LICENSE THIRDPARTY-NOTICES.md "$STAGING/"
+            tar czf "$STAGING.tar.gz" "$STAGING"
+            sha256sum "$STAGING.tar.gz" > "$STAGING.tar.gz.sha256"
+          done
 
       - name: Package (windows)
         if: matrix.archive == 'zip'
@@ -73,7 +83,7 @@ jobs:
           $version = $env:GITHUB_REF_NAME.Substring(1)
           $staging = "bomvoyage-v$version-${{ matrix.target }}"
           New-Item -ItemType Directory -Path $staging | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/bomvoyage.exe" $staging
+          Copy-Item "target/${{ matrix.targets }}/release/bomvoyage.exe" $staging
           Copy-Item README.md, SECURITY.md, LICENSE, THIRDPARTY-NOTICES.md $staging
           Compress-Archive -Path $staging -DestinationPath "$staging.zip"
           Get-FileHash "$staging.zip" -Algorithm SHA256 | ForEach-Object { "{0}  {1}" -f $_.Hash, $_.Path } | Out-File -Encoding ascii "$staging.zip.sha256"
@@ -81,7 +91,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist-${{ matrix.target }}
+          name: dist-${{ matrix.id }}
           path: |
             bomvoyage-v*-*.tar.gz*
             bomvoyage-v*-*.zip*
