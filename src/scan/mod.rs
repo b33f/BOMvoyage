@@ -225,11 +225,33 @@ pub type HistoryRecord = (CommitInfo, Vec<(String, Option<Vec<u8>>)>);
 /// The full history walk, oldest first.
 pub type ManifestHistory = Vec<HistoryRecord>;
 
+/// Outcome of reading one manifest under a byte cap. Oversize is distinct
+/// from missing so the caller can warn instead of silently dropping a
+/// lockfile that a hostile repo made huge.
+pub enum CappedRead {
+    Content(Vec<u8>),
+    Missing,
+    Oversize,
+}
+
+fn read_manifest_capped(path: &std::path::Path, cap: usize) -> CappedRead {
+    use std::io::Read as _;
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return CappedRead::Missing;
+    };
+    let mut buf = Vec::new();
+    match file.by_ref().take((cap as u64) + 1).read_to_end(&mut buf) {
+        Ok(n) if n > cap => CappedRead::Oversize,
+        Ok(_) => CappedRead::Content(buf),
+        Err(_) => CappedRead::Missing,
+    }
+}
+
 /// Scan only the worktree's current state: no history walk. Intervals open
 /// at HEAD and are marked provisional — the full scan replaces them. This is
 /// the phase-1 fast path: the UI can serve the current SBOM while the
 /// history walk fills in the time-travel data in the background.
-pub fn current_only(repo: &std::path::Path) -> ToolResult<ScanOutput> {
+pub fn current_only(repo: &std::path::Path, caps: ScanCaps) -> ToolResult<ScanOutput> {
     if !repo.join(".git").exists() {
         return Err(ToolError::NotARepository(repo.display().to_string()));
     }
@@ -260,8 +282,17 @@ pub fn current_only(repo: &std::path::Path) -> ToolResult<ScanOutput> {
     let head = git::head_commit(repo)?;
     let mut files = Vec::new();
     for m in &manifests {
-        let content = std::fs::read(repo.join(&m.path)).ok();
-        files.push((m.path.clone(), content));
+        match read_manifest_capped(&repo.join(&m.path), caps.max_manifest_bytes) {
+            CappedRead::Content(bytes) => files.push((m.path.clone(), Some(bytes))),
+            CappedRead::Missing => files.push((m.path.clone(), None)),
+            CappedRead::Oversize => {
+                warnings.push(ScanWarning::CapHit {
+                    what: format!("manifest {} over cap", m.path),
+                    limit: caps.max_manifest_bytes as u64,
+                });
+                files.push((m.path.clone(), None));
+            }
+        }
     }
     let history: ManifestHistory = vec![(head, files)];
     let replay = replay_history(history, &mut warnings);
@@ -845,6 +876,34 @@ mod tests {
         // (pkg:cargo/serde, pkg:cargo/tokio) — the per-requirement history
         // lives on the DECLARES intervals, not on the node.
         assert_eq!(out.packages.len(), 2);
+    }
+
+    #[test]
+    fn capped_manifest_read_distinguishes_oversize_from_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let small = dir.path().join("Cargo.toml");
+        std::fs::write(&small, b"[package]\n").unwrap();
+        match read_manifest_capped(&small, 1024) {
+            CappedRead::Content(bytes) => assert_eq!(bytes, b"[package]\n"),
+            _ => panic!("small file must read as content"),
+        }
+        let big = dir.path().join("Cargo.lock");
+        std::fs::write(&big, vec![b'x'; 2048]).unwrap();
+        assert!(matches!(
+            read_manifest_capped(&big, 1024),
+            CappedRead::Oversize
+        ));
+        assert!(matches!(
+            read_manifest_capped(&dir.path().join("nope.toml"), 1024),
+            CappedRead::Missing
+        ));
+        // Exactly at the cap still reads; one byte over is oversize.
+        let exact = dir.path().join("exact.toml");
+        std::fs::write(&exact, vec![b'x'; 1024]).unwrap();
+        assert!(matches!(
+            read_manifest_capped(&exact, 1024),
+            CappedRead::Content(_)
+        ));
     }
 
     #[test]

@@ -86,6 +86,10 @@ fn bundle_wasm(out: &Path) -> ToolResult<()> {
     let agent = ureq::Agent::new_with_config(
         ureq::Agent::config_builder()
             .timeout_global(Some(std::time::Duration::from_secs(60)))
+            // Never follow redirects: the tarball URL is a fixed npmjs.org
+            // address, and the checksum below is the only trust anchor.
+            .max_redirects(0)
+            .max_redirects_will_error(false)
             .http_status_as_error(false)
             .build(),
     );

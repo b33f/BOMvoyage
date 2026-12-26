@@ -51,7 +51,11 @@ findings:
   ignored), and text is HTML-escaped before reaching the UI.
 - **The explorer binds `127.0.0.1` only** and serves the current directory's
   graph. It performs no authentication — anything that can reach your loopback
-  interface can read it, so don't expose the port.
+  interface can read it, so don't expose the port. As a guard against
+  DNS-rebinding and cross-origin pages, every request must carry a loopback
+  `Host` for the serving port, API POSTs must come from this server's own
+  origin (or be headerless non-browser clients), and the JSON endpoints
+  require an `application/json` body.
 - **Detailed mode makes third-party network calls and reveals your dependency
   list.** Opt-in only (`--detailed`, plus `--vuln-details` for tier 2), off by
   default. When enabled, BOMvoyage sends each dependency's **name and version**
@@ -71,11 +75,15 @@ findings:
   network-free apart from the once-a-day update check below. An API key for
   deps.dev quota may be supplied via the `BOMVOYAGE_DEPSDEV_KEY` environment
   variable; it is sent only to `api.deps.dev`.
-- **The Cypher console is read-only by enforcement**, not convention: statements
-  starting with mutation keywords are refused server-side before the engine
-  sees them, and `export` / `query` open the database read-only.
-- **Bounded by construction**: commit counts, manifest byte sizes and usage-scan
-  file counts are capped, and hitting a cap warns loudly — a hostile repository
+- **The Cypher console is read-only by enforcement**, not convention: mutation
+  keywords anywhere in a statement (`MATCH … SET`, `WITH … CREATE`, …) are
+  refused server-side before the engine sees them, and the query runs inside
+  a transaction that is always rolled back. The same whole-statement scan
+  guards the in-browser console. `export` / `query` open the database
+  read-only.
+- **Bounded by construction**: commit counts, manifest byte sizes (history
+  and current-only scans alike) and usage-scan file counts and per-file sizes
+  are capped, and hitting a cap warns loudly — a hostile repository
   cannot exhaust memory through a huge lockfile or history without a visible
   warning.
 - **Ctrl+C on the serve path is a graceful shutdown, not a signal kill**: the
@@ -127,7 +135,7 @@ findings:
     pinned and SHA-256-verified at export; `--wasm-cdn` opts into a
     pinned CDN instead, which is the deployer's own supply-chain decision.
 - **The in-browser Cypher console is read-only by the same enforcement** as
-  the server (mutation-prefix refusal), and all snapshot replay and
+  the server (whole-statement mutation scan), and all snapshot replay and
   on-demand data flows are **parameterized** (rows as JSON parameters to
   fixed MERGE statements) — hostile characters in dependency names, emails
   or manifest paths can never become Cypher, HTML or JavaScript. UI text is

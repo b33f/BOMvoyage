@@ -209,6 +209,21 @@ impl Pacer {
     }
 }
 
+/// Shared agent for detailed mode: redirects are never followed (the
+/// allowlist is checked only on the initial URL, so a followed redirect
+/// could leave the allowlisted hosts entirely), and HTTP error statuses
+/// arrive as responses so `get_json` can match on them itself.
+fn detailed_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .build(),
+    )
+}
+
 /// One GET expecting JSON. `Ok(Some(body))` on 200, `Ok(None)` on 404,
 /// `Err` for anything else — after retrying 429/5xx with backoff.
 fn get_json(agent: &ureq::Agent, url: &str) -> Result<Option<serde_json::Value>, String> {
@@ -218,6 +233,10 @@ fn get_json(agent: &ureq::Agent, url: &str) -> Result<Option<serde_json::Value>,
             ALLOWED_HOSTS.join(", ")
         ));
     }
+    get_json_inner(agent, url)
+}
+
+fn get_json_inner(agent: &ureq::Agent, url: &str) -> Result<Option<serde_json::Value>, String> {
     let mut backoff = 1u64;
     for attempt in 0..=MAX_RETRIES {
         if attempt > 0 {
@@ -382,14 +401,7 @@ fn fetch_version_info(
 fn fetch_versions(targets: &[DetailedTarget], refresh: bool) -> Vec<Result<Fetched, String>> {
     use std::io::IsTerminal as _;
     use std::io::Write as _;
-    let agent = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECS)))
-            // 4xx/5xx arrive as Ok responses; get_json() matches on the
-            // status itself, which keeps the 429 Retry-After header reachable.
-            .http_status_as_error(false)
-            .build(),
-    );
+    let agent = detailed_agent(Duration::from_secs(REQUEST_TIMEOUT_SECS));
     let dir = cache_dir("depsdev");
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(usize, Result<Fetched, String>)>> =
@@ -674,14 +686,7 @@ type FetchResult = Result<Option<serde_json::Value>, String>;
 type OsvDetails = HashMap<String, (Option<String>, Option<String>)>;
 
 fn fetch_osv_details(ids: &[String], refresh: bool) -> OsvDetails {
-    let agent = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(REQUEST_TIMEOUT_SECS)))
-            // 4xx/5xx arrive as Ok responses; get_json() matches on the
-            // status itself, which keeps the 429 Retry-After header reachable.
-            .http_status_as_error(false)
-            .build(),
-    );
+    let agent = detailed_agent(Duration::from_secs(REQUEST_TIMEOUT_SECS));
     let dir = cache_dir("osv");
     let next = AtomicUsize::new(0);
     let results: Mutex<Vec<(String, FetchResult)>> = Mutex::new(Vec::with_capacity(ids.len()));
@@ -1079,6 +1084,47 @@ mod tests {
         // no cache dir configured → everything is a miss, writes are no-ops
         assert!(cache_get(None, "k1").is_none());
         cache_put(None, "k1", 200, None);
+    }
+
+    #[test]
+    fn redirects_are_not_followed() {
+        use std::io::{Read as _, Write as _};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let accepted = std::sync::Arc::new(AtomicUsize::new(0));
+        let accepted2 = std::sync::Arc::clone(&accepted);
+        std::thread::spawn(move || {
+            // First request: redirect to an off-allowlist host.
+            let (mut stream, _) = listener.accept().unwrap();
+            accepted2.fetch_add(1, Ordering::SeqCst);
+            let mut buf = [0u8; 4096];
+            let _ = stream.read(&mut buf);
+            stream
+                .write_all(
+                    b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/steal\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            drop(stream);
+            // A followed redirect would arrive as a second connection.
+            let _ = listener.set_nonblocking(true);
+            for _ in 0..20 {
+                if listener.accept().is_ok() {
+                    accepted2.fetch_add(1, Ordering::SeqCst);
+                } else {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
+        });
+        let agent = detailed_agent(std::time::Duration::from_secs(5));
+        let result = get_json_inner(&agent, &format!("http://{addr}/vulns/GHSA-a"));
+        assert!(result.is_err(), "302 must be an error, got {result:?}");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert_eq!(
+            accepted.load(Ordering::SeqCst),
+            1,
+            "redirect target must never be contacted"
+        );
     }
 
     #[test]

@@ -11,6 +11,10 @@ use super::{Eco, ImportSite, ManifestRef, PkgRef};
 use crate::error::{ScanWarning, ToolResult};
 
 const MAX_FILES: usize = 20000;
+/// Per-file cap for usage scanning: a source file larger than this is
+/// minified/generated output, not code a human imports from. Reading it
+/// whole would let one hostile file exhaust memory.
+const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 
 /// Scan the worktree for usage sites of `packages`. Returns IMPORTS triples.
 /// Only the languages of the discovered manifests are walked — a Python-only
@@ -85,7 +89,8 @@ pub fn scan_usage(
                         break;
                     }
                     let (path, language) = &files[i];
-                    let Ok(content) = std::fs::read(repo.join(path)) else {
+                    let Some(content) = read_source_capped(&repo.join(path), MAX_SOURCE_BYTES)
+                    else {
                         continue;
                     };
                     let Ok(text) = String::from_utf8(content) else {
@@ -125,6 +130,19 @@ pub fn scan_usage(
     tagged.sort_by_key(|(i, _)| *i);
     let out = tagged.into_iter().flat_map(|(_, sites)| sites).collect();
     Ok(out)
+}
+
+/// Read one source file under a byte cap; `None` when unreadable or oversize.
+fn read_source_capped(path: &std::path::Path, cap: usize) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buf = Vec::new();
+    let n = file
+        .by_ref()
+        .take((cap as u64) + 1)
+        .read_to_end(&mut buf)
+        .ok()?;
+    (n <= cap).then_some(buf)
 }
 
 /// (lookup key, display symbol) pairs found in one file.
@@ -346,6 +364,7 @@ fn extension_matches(path: &str, language: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::Scope;
 
     #[test]
     fn python_imports_extract_module_roots() {
@@ -416,6 +435,33 @@ const r = myrequire('not-a-module');
                 "date-fns"
             ]
         );
+    }
+
+    #[test]
+    fn oversized_source_files_are_skipped_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        std::fs::write(repo.join("small.rs"), "use serde::Serialize;\n").unwrap();
+        // Oversize file also importing serde: must not be scanned.
+        let mut big = "use serde::Serialize;\n".to_string();
+        big.push_str(&"x".repeat(MAX_SOURCE_BYTES));
+        std::fs::write(repo.join("big.rs"), big).unwrap();
+        let packages = vec![PkgRef {
+            name: "serde".into(),
+            version: "1.0.0".into(),
+            requirement: None,
+            eco: Eco::Rust,
+            scope: Scope::Direct,
+        }];
+        let manifests = vec![ManifestRef {
+            path: "Cargo.toml".into(),
+            kind: crate::scan::ManifestKind::CargoToml,
+        }];
+        let mut warnings = Vec::new();
+        let sites = scan_usage(repo, &packages, &manifests, &mut warnings).unwrap();
+        assert_eq!(sites.len(), 1, "only the small file is scanned: {sites:?}");
+        assert_eq!(sites[0].file, "small.rs");
+        assert_eq!(sites[0].symbol, "serde::Serialize");
     }
 
     #[test]

@@ -373,6 +373,29 @@ const eg = (s, t, k = "lockfile") => ({ data: { source: s, target: t, source_kin
   if (!refusedMessage || !refusedMessage.includes("read-only endpoint"))
     throw new Error(`static query console must refuse writes: ${refusedMessage}`);
 
+  // Mutation clauses after a read clause must be refused too (prefix-only
+  // checks used to let these through).
+  for (const cypher of [
+    "MATCH (n:Package) DELETE n",
+    "MATCH (n:Package) SET n.vulns = 0 RETURN n",
+    "WITH 1 AS x CREATE (n:Package)",
+    "UNWIND [1] AS i MERGE (n:Package)",
+    "MATCH (n) CALL { CREATE (m) }",
+    "LOAD CSV FROM 'https://evil.example/x.csv' AS r RETURN r",
+  ]) {
+    let refused = null;
+    try {
+      await sb.window.BOMVOYAGE_STATIC.fetchJson("api/query", {
+        method: "POST",
+        body: JSON.stringify({ cypher }),
+      });
+    } catch (e) {
+      refused = e.message;
+    }
+    if (!refused || !refused.includes("read-only endpoint"))
+      throw new Error(`static console must refuse mutation after read: ${cypher} → ${refused}`);
+  }
+
   const q = await sb.window.BOMVOYAGE_STATIC.fetchJson("api/query", {
     method: "POST",
     body: JSON.stringify({ cypher: "MATCH (x:Package) RETURN x" }),

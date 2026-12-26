@@ -211,6 +211,51 @@ window.BOMVOYAGE_STATIC = (function () {
 
   // --------------------------------------------------------- dispatch
 
+  /// First mutation keyword in `cypher` (or null). LOAD counts only as
+  /// `LOAD CSV`.
+  function findMutation(cypher) {
+    const keywords = new Set(["CREATE", "MERGE", "DELETE", "SET", "REMOVE", "DROP", "DETACH", "CALL", "FOREACH", "USE"]);
+    let prev = null;
+    let i = 0;
+    while (i < cypher.length) {
+      const c = cypher[i];
+      if (c === "'" || c === '"') {
+        i++;
+        while (i < cypher.length) {
+          if (cypher[i] === "\\") i += 2;
+          else if (cypher[i] === c) { i++; break; }
+          else i++;
+        }
+        prev = null;
+      } else if (c === "`") {
+        i++;
+        while (i < cypher.length && cypher[i] !== "`") i++;
+        i++;
+        prev = null;
+      } else if (c === "/" && cypher[i + 1] === "/") {
+        while (i < cypher.length && cypher[i] !== "\n") i++;
+        prev = null;
+      } else if (c === "/" && cypher[i + 1] === "*") {
+        i += 2;
+        while (i + 1 < cypher.length && !(cypher[i] === "*" && cypher[i + 1] === "/")) i++;
+        i += 2;
+        prev = null;
+      } else if (/[A-Za-z]/.test(c)) {
+        let j = i;
+        while (j < cypher.length && /[A-Za-z0-9_]/.test(cypher[j])) j++;
+        const word = cypher.slice(i, j).toUpperCase();
+        if (word === "CSV" && prev === "LOAD") return "LOAD CSV";
+        if (keywords.has(word)) return word;
+        prev = word;
+        i = j;
+      } else {
+        if (!/\s/.test(c)) prev = null;
+        i++;
+      }
+    }
+    return null;
+  }
+
   async function handle(url, opts) {
     // A failed boot is the root problem — surface it before anything else.
     if (bootError && !db) return error(bootError);
@@ -289,12 +334,11 @@ window.BOMVOYAGE_STATIC = (function () {
         }
         const cypher = body.cypher;
         if (!cypher) return error("missing cypher");
-        const upper = cypher.trimStart().toUpperCase();
-        for (const banned of ["CREATE", "MERGE", "DELETE", "SET ", "REMOVE", "DROP", "DETACH", "CALL {", "LOAD CSV", "FOREACH"]) {
-          if (upper.startsWith(banned)) {
-            return error(`read-only endpoint: refusing statements starting with ${banned.trim()}`);
-          }
-        }
+        // JS port of server/api.rs contains_mutation: a mutation may follow
+        // a read clause (MATCH … SET …), so scan the whole statement,
+        // ignoring string literals, backtick identifiers and comments.
+        const banned = findMutation(cypher);
+        if (banned) return error(`read-only endpoint: refusing statements containing ${banned}`);
         const env = await execute(cypher, body.params);
         const out = { rows: rowsOf(env), columns: env.columns || [] };
         out.elements = graphElementsOf(env);

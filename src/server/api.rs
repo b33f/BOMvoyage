@@ -59,6 +59,102 @@ fn qp(req: &Request, name: &str) -> Option<String> {
     })
 }
 
+/// Mutation keywords that must never appear in a console query. A mutation
+/// may follow a read clause (`MATCH … SET …`, `WITH … CREATE …`), so a
+/// prefix check is not enough — the whole statement is scanned.
+const MUTATION_KEYWORDS: &[&str] = &[
+    "CREATE", "MERGE", "DELETE", "SET", "REMOVE", "DROP", "DETACH", "CALL", "FOREACH", "LOAD",
+    "USE",
+];
+
+/// Return the first mutation keyword found in `cypher`, ignoring string
+/// literals, backtick-quoted identifiers and comments. `LOAD` only counts
+/// when immediately followed by `CSV` (the `LOAD CSV` clause).
+pub fn contains_mutation(cypher: &str) -> Option<&'static str> {
+    let bytes = cypher.as_bytes();
+    let mut i = 0;
+    let mut prev_word: Option<String> = None;
+    while i < bytes.len() {
+        match bytes[i] {
+            // String literals: skip to the closing quote (handling \' escapes).
+            b'\'' | b'"' => {
+                let quote = bytes[i];
+                i += 1;
+                while i < bytes.len() {
+                    if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                        i += 2;
+                    } else if bytes[i] == quote {
+                        i += 1;
+                        break;
+                    } else {
+                        i += 1;
+                    }
+                }
+                prev_word = None;
+            }
+            // Backtick-quoted identifiers.
+            b'`' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'`' {
+                    i += 1;
+                }
+                i = (i + 1).min(bytes.len());
+                prev_word = None;
+            }
+            // Line comment.
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'/' => {
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                prev_word = None;
+            }
+            // Block comment.
+            b'/' if i + 1 < bytes.len() && bytes[i + 1] == b'*' => {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                prev_word = None;
+            }
+            b'A'..=b'Z' | b'a'..=b'z' => {
+                let start = i;
+                while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                    i += 1;
+                }
+                let word = &cypher[start..i];
+                let upper = word.to_ascii_uppercase();
+                if upper == "CSV" && prev_word.as_deref() == Some("LOAD") {
+                    return Some("LOAD CSV");
+                }
+                if MUTATION_KEYWORDS.contains(&upper.as_str()) && upper != "LOAD" {
+                    return Some(match upper.as_str() {
+                        "CREATE" => "CREATE",
+                        "MERGE" => "MERGE",
+                        "DELETE" => "DELETE",
+                        "SET" => "SET",
+                        "REMOVE" => "REMOVE",
+                        "DROP" => "DROP",
+                        "DETACH" => "DETACH",
+                        "CALL" => "CALL",
+                        "FOREACH" => "FOREACH",
+                        "USE" => "USE",
+                        _ => unreachable!(),
+                    });
+                }
+                prev_word = Some(upper);
+            }
+            _ => {
+                if !bytes[i].is_ascii_whitespace() {
+                    prev_word = None;
+                }
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
 fn url_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -403,8 +499,10 @@ impl Api {
         }))
     }
 
-    /// Raw read-only Cypher: mutation prefixes are refused before the engine
-    /// sees them, so the UI's query box cannot mutate the graph.
+    /// Raw read-only Cypher: mutation keywords anywhere in the statement are
+    /// refused before the engine sees them, and the query runs inside a
+    /// transaction that is always rolled back, so the UI's query box cannot
+    /// mutate the graph even if a mutation clause slips past the scan.
     fn raw_query(&self, body: &[u8]) -> std::io::Result<serde_json::Value> {
         let parsed: serde_json::Value = serde_json::from_slice(body)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string()))?;
@@ -414,19 +512,16 @@ impl Api {
             .ok_or_else(|| {
                 std::io::Error::new(std::io::ErrorKind::InvalidData, "missing cypher")
             })?;
-        let upper = cypher.trim_start().to_ascii_uppercase();
-        for banned in [
-            "CREATE", "MERGE", "DELETE", "SET ", "REMOVE", "DROP", "DETACH", "CALL {", "LOAD CSV",
-            "FOREACH",
-        ] {
-            if upper.starts_with(banned) {
-                return Ok(serde_json::json!({
-                    "error": format!("read-only endpoint: refusing statements starting with {}", banned.trim())
-                }));
-            }
+        if let Some(banned) = contains_mutation(cypher) {
+            return Ok(serde_json::json!({
+                "error": format!("read-only endpoint: refusing statements containing {banned}")
+            }));
         }
         let mut conn = self.connect()?;
-        let result = if let Some(params_json) = parsed.get("params") {
+        // Fail closed: if we cannot open a transaction to roll back, do not
+        // fall back to autocommit (where a mutation would persist).
+        conn.begin().map_err(rel_io)?;
+        let outcome = if let Some(params_json) = parsed.get("params") {
             let mut params: BTreeMap<String, Value> = BTreeMap::new();
             if let Some(map) = params_json.as_object() {
                 for (k, v) in map {
@@ -436,8 +531,12 @@ impl Api {
             conn.query_with_params(cypher, params)
         } else {
             conn.query(cypher)
-        }
-        .map_err(rel_io)?;
+        };
+        // Roll back whatever the statement did (nothing, for a read) and
+        // report the original outcome.
+        let rollback = conn.rollback();
+        let result = outcome.map_err(rel_io)?;
+        rollback.map_err(rel_io)?;
         let mut out = query_to_json(&result);
         out["columns"] = serde_json::Value::Array(
             result
@@ -474,9 +573,9 @@ fn graph_elements_of(result: &relate::QueryResult) -> serde_json::Value {
     }
 
     fn node_json(n: &Node) -> serde_json::Value {
-        let kind = n.labels.first().cloned().unwrap_or_default();
+        let kind = n.labels().first().cloned().unwrap_or_default();
         let prop = |k: &str| {
-            n.properties
+            n.properties()
                 .get(k)
                 .and_then(|v| v.as_string().map(str::to_string))
         };
@@ -518,7 +617,7 @@ fn graph_elements_of(result: &relate::QueryResult) -> serde_json::Value {
                 "label": label,
                 "type": "query",
                 "kind": kind,
-                "labels": n.labels.as_ref(),
+                "labels": n.labels(),
                 "ecosystem": if kind == "Package" { prop("ecosystem") } else { None },
                 "scope": prop("scope"),
                 "purl": prop("purl"),
@@ -526,14 +625,14 @@ fn graph_elements_of(result: &relate::QueryResult) -> serde_json::Value {
                 // applies to query-drawn packages too, not just the main view.
                 "vulns": if kind == "Package" {
                     serde_json::json!(n
-                        .properties
+                        .properties()
                         .get("vulns")
                         .and_then(|v| if let Value::Int(i) = v { Some(*i) } else { None })
                         .unwrap_or(0))
                 } else {
                     serde_json::Value::Null
                 },
-                "props": props_json(&n.properties),
+                "props": props_json(n.properties()),
             }
         })
     }
@@ -544,9 +643,9 @@ fn graph_elements_of(result: &relate::QueryResult) -> serde_json::Value {
                 "id": format!("r{}", r.id),
                 "source": node_id(r.start),
                 "target": node_id(r.end),
-                "label": r.rel_type,
+                "label": r.rel_type(),
                 "source_kind": "query",
-                "props": props_json(&r.properties),
+                "props": props_json(r.properties()),
             }
         })
     }
@@ -686,8 +785,8 @@ fn value_to_json(v: &Value) -> serde_json::Value {
         }
         Value::Node(n) => {
             let mut o = serde_json::Map::new();
-            o.insert("_labels".into(), serde_json::json!(n.labels.as_ref()));
-            for (k, v) in n.properties.iter() {
+            o.insert("_labels".into(), serde_json::json!(n.labels()));
+            for (k, v) in n.properties().iter() {
                 o.insert(k.clone(), value_to_json(v));
             }
             serde_json::Value::Object(o)
@@ -696,9 +795,9 @@ fn value_to_json(v: &Value) -> serde_json::Value {
             let mut o = serde_json::Map::new();
             o.insert(
                 "_type".into(),
-                serde_json::Value::String(r.rel_type.clone()),
+                serde_json::Value::String(r.rel_type().to_string()),
             );
-            for (k, v) in r.properties.iter() {
+            for (k, v) in r.properties().iter() {
                 o.insert(k.clone(), value_to_json(v));
             }
             serde_json::Value::Object(o)
@@ -793,11 +892,162 @@ mod tests {
                 path: "/api/x".into(),
                 query: query.to_string(),
                 body: Vec::new(),
+                headers: Vec::new(),
             }
         }
         assert_eq!(qp(&req("name=serde"), "name").as_deref(), Some("serde"));
         assert_eq!(qp(&req("name=a&name=b"), "name").as_deref(), Some("a"));
         assert_eq!(qp(&req("other=1"), "name"), None);
         assert_eq!(qp(&req(""), "name"), None);
+    }
+
+    #[test]
+    fn mutation_scan_catches_clauses_after_reads() {
+        assert_eq!(
+            contains_mutation("MATCH (n:Package) DELETE n"),
+            Some("DELETE")
+        );
+        assert_eq!(
+            contains_mutation("MATCH (n) SET n.vulns = 0 RETURN n"),
+            Some("SET")
+        );
+        assert_eq!(
+            contains_mutation("WITH 1 AS x CREATE (n:Package)"),
+            Some("CREATE")
+        );
+        assert_eq!(
+            contains_mutation("UNWIND [1] AS i MERGE (n:Package)"),
+            Some("MERGE")
+        );
+        assert_eq!(
+            contains_mutation("MATCH (n) CALL { CREATE (m) }"),
+            Some("CALL")
+        );
+        assert_eq!(
+            contains_mutation("LOAD CSV FROM 'https://evil.example/x.csv' AS r RETURN r"),
+            Some("LOAD CSV")
+        );
+        assert_eq!(
+            contains_mutation("FOREACH (x IN [1] | SET x = 2)"),
+            Some("FOREACH")
+        );
+        assert_eq!(
+            contains_mutation("MATCH (n) DETACH DELETE n"),
+            Some("DETACH")
+        );
+        assert_eq!(
+            contains_mutation("  // comment\n  create (n)"),
+            Some("CREATE")
+        );
+        assert_eq!(
+            contains_mutation("/* hidden */ MATCH (n) DROP n"),
+            Some("DROP")
+        );
+        assert_eq!(contains_mutation("DELETE (n)"), Some("DELETE"));
+        assert_eq!(contains_mutation("merge (n)"), Some("MERGE"));
+        assert_eq!(contains_mutation("MATCH (n:Package) RETURN n"), None);
+        assert_eq!(
+            contains_mutation("MATCH (n) WHERE n.summary = 'DELETE' RETURN n"),
+            None
+        );
+        assert_eq!(
+            contains_mutation("MATCH (n) WHERE n.name = \"create\" RETURN n"),
+            None
+        );
+        assert_eq!(
+            contains_mutation("MATCH (n) WHERE n.name = 'it\\'s set' RETURN n"),
+            None
+        );
+        assert_eq!(contains_mutation("MATCH (n:`Delete`) RETURN n"), None);
+        assert_eq!(contains_mutation("// DELETE\nMATCH (n) RETURN n"), None);
+        assert_eq!(contains_mutation("MATCH (n) RETURN count(n)"), None);
+    }
+
+    fn test_api() -> Api {
+        let db = relate::Database::open(":memory:").expect("memory db opens");
+        Api {
+            db: std::sync::RwLock::new(std::sync::Arc::new(db)),
+            db_path: PathBuf::from("test.rl"),
+            repo_name: "test".into(),
+            repo_spec: std::sync::RwLock::new(None),
+            walk_phase: None,
+        }
+    }
+
+    fn seed_package(api: &Api) {
+        let mut conn = api.connect().unwrap();
+        conn.query("CREATE (n:Package {purl: 'pkg:cargo/serde@1.0.0', vulns: 3})")
+            .unwrap();
+    }
+
+    fn package_count(api: &Api) -> i64 {
+        let mut conn = api.connect().unwrap();
+        let result = conn
+            .query("MATCH (n:Package) RETURN count(n) AS c")
+            .unwrap();
+        match result.rows.first().and_then(|r| r.first()) {
+            Some(Value::Int(n)) => *n,
+            _ => -1,
+        }
+    }
+
+    #[test]
+    fn raw_query_refuses_mutations_after_reads() {
+        let api = test_api();
+        seed_package(&api);
+        for cypher in [
+            "MATCH (n:Package) DELETE n",
+            "MATCH (n:Package) DETACH DELETE n",
+            "MATCH (n:Package) SET n.vulns = 0 RETURN n",
+            "MATCH (n:Package) CREATE (m:Package {purl: 'pkg:cargo/evil@1'})",
+            "UNWIND [1] AS i MERGE (n:Package {purl: 'pkg:cargo/evil@2'})",
+        ] {
+            let out = api
+                .raw_query(
+                    serde_json::json!({ "cypher": cypher })
+                        .to_string()
+                        .as_bytes(),
+                )
+                .unwrap();
+            assert!(
+                out.get("error")
+                    .and_then(|e| e.as_str())
+                    .unwrap_or("")
+                    .starts_with("read-only endpoint"),
+                "expected refusal for {cypher:?}, got {out}"
+            );
+        }
+        assert_eq!(package_count(&api), 1);
+        let mut conn = api.connect().unwrap();
+        let result = conn
+            .query("MATCH (n:Package {purl: 'pkg:cargo/serde@1.0.0'}) RETURN n.vulns AS v")
+            .unwrap();
+        assert_eq!(
+            result.rows.first().and_then(|r| r.first()),
+            Some(&Value::Int(3))
+        );
+    }
+
+    #[test]
+    fn raw_query_reads_still_work() {
+        let api = test_api();
+        seed_package(&api);
+        let out = api
+            .raw_query(
+                serde_json::json!({ "cypher": "MATCH (n:Package) RETURN n.purl AS purl" })
+                    .to_string()
+                    .as_bytes(),
+            )
+            .unwrap();
+        assert!(out.get("error").is_none(), "read query failed: {out}");
+        assert_eq!(out["rows"][0]["purl"], "pkg:cargo/serde@1.0.0");
+        let out = api
+            .raw_query(
+                serde_json::json!({ "cypher": "MATCH (n:Package) WHERE n.purl = 'pkg:cargo/serde@1.0.0' RETURN n" })
+                    .to_string()
+                    .as_bytes(),
+            )
+            .unwrap();
+        assert!(out.get("error").is_none(), "literal read failed: {out}");
     }
 }

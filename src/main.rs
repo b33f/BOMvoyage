@@ -328,7 +328,13 @@ fn scan_and_serve(
 
     if !history_current {
         eprintln!("scanning current dependencies of {} …", path.display());
-        let out = scan::current_only(path)?;
+        let out = scan::current_only(
+            path,
+            scan::ScanCaps {
+                max_commits,
+                ..scan::ScanCaps::default()
+            },
+        )?;
         for w in &out.warnings {
             eprintln!("warning: {w}");
         }

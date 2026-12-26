@@ -9,6 +9,18 @@ pub struct Request {
     pub path: String,
     pub query: String,
     pub body: Vec<u8>,
+    /// Headers as received, in order (name case preserved).
+    pub headers: Vec<(String, String)>,
+}
+
+impl Request {
+    /// First header value matching `name` (case-insensitive).
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
 }
 
 pub fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
@@ -80,11 +92,22 @@ pub fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
         body.extend_from_slice(&chunk[..n.min(content_length - body.len())]);
     }
 
+    let headers = request
+        .headers
+        .iter()
+        .map(|h| {
+            (
+                h.name.to_string(),
+                String::from_utf8_lossy(h.value).to_string(),
+            )
+        })
+        .collect();
     Ok(Request {
         method,
         path,
         query,
         body,
+        headers,
     })
 }
 
@@ -99,6 +122,7 @@ pub fn respond(
         400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        403 => "Forbidden",
         500 => "Internal Server Error",
         _ => "Unknown",
     };

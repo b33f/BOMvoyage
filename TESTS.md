@@ -11,7 +11,7 @@ Run everything locally with:
 $ cargo test
 ```
 
-The suite is 81 tests: 76 unit tests in the library and binary plus five end-to-end
+The suite is 89 tests: 84 unit tests in the library and binary plus five end-to-end
 integration tests (`tests/integration.rs`) that build a real git repository
 commit by commit and run the full scan → graph → temporal-query pipeline.
 
@@ -53,6 +53,7 @@ commit by commit and run the full scan → graph → temporal-query pipeline.
 | `rust_use_skips_internal_paths` | Rust `use` statements: crate-internal paths never become dependencies |
 | `go_imports_extract_paths` | Go import paths → module usage |
 | `longest_prefix_prefers_deepest_module` | Import→package matching picks the deepest (most specific) module prefix |
+| `oversized_source_files_are_skipped_not_read` | A source file over the 1 MiB cap is skipped (not read whole) — one hostile file cannot exhaust memory in the usage scan |
 
 ## Git history and temporal replay (`src/scan/`)
 
@@ -65,6 +66,7 @@ commit by commit and run the full scan → graph → temporal-query pipeline.
 | `replay_handles_deleted_manifest` | A manifest deleted in a commit closes its intervals (dependency removal is recorded, not lost) |
 | `replay_unparseable_manifest_warns_not_fails` | A corrupt manifest in history produces a loud warning and continues, never a failed scan |
 | `unchanged_edges_keep_one_interval_and_duplicate_versions_survive` | Replays are idempotent: unchanged edges keep exactly one interval; the same version re-added later becomes a second interval, not a merge |
+| `capped_manifest_read_distinguishes_oversize_from_missing` | `current_only` reads manifests under `max_manifest_bytes`: at-cap reads, over-cap is flagged (never read whole), missing stays missing |
 
 ## Export (`src/export/`)
 
@@ -89,6 +91,11 @@ commit by commit and run the full scan → graph → temporal-query pipeline.
 | `url_decode_percent_plus_and_multibyte` | Query-string decoding: `%XX` escapes, `+` as space, multibyte UTF-8; malformed input passes through literally, never panics |
 | `query_param_takes_first_value` | Repeated query params take the first value; absent params return `None` |
 | `ondemand_db_paths_never_mix_repos` | The on-demand repo swap writes each scanned repo to its OWN sibling database file (`bomvoyage.<org>_<repo>.rl`) — nothing from two repos ever mixes in one store |
+| `mutation_scan_catches_clauses_after_reads` | The console's read-only scan rejects mutation keywords *anywhere* in the statement (`MATCH … SET`/`DELETE`, `WITH … CREATE`, `LOAD CSV`, …), ignoring words inside string literals, backtick identifiers and comments |
+| `raw_query_refuses_mutations_after_reads` | `POST /api/query` refuses post-read mutations against a live DB and the graph is provably unchanged (node count, property values) |
+| `raw_query_reads_still_work` | Read-only console queries still return rows (including literals containing mutation words), executed inside a rolled-back transaction |
+| `host_and_origin_checks` | Loopback `Host` / own-origin matching: wrong port, look-alike hosts, non-HTTP and HTTPS origins refused |
+| `route_rejects_dns_rebinding_and_cross_origin_posts` | Route-level guard: rebound `Host` (or missing `Host`) → 403, cross-origin POST → 403, `text/plain` POST → 403, legitimate loopback JSON POST → handler |
 | `embedded_ui_scripts_parse` | Every embedded UI script (`app.js`, `search.js`) parses under `node --check` — the hand-rolled JS has no build step, so a syntax error ships silently and blanks the explorer (skipped where `node` is absent; CI always has it, plus an explicit lint-job gate) |
 | `index_references_only_embedded_assets` | `index.html` references only scripts/styles the server actually embeds and routes |
 | `serve_shuts_down_on_flag` | The serve accept loop observes the shutdown flag and returns promptly — what makes Ctrl+C a clean stop (stop accepting → wait for the history walk) instead of a default signal kill; no signals in the test, the flag is set directly |
@@ -131,8 +138,8 @@ verified manually through a pty; signal/TTY behavior is not CI-portable.)
 ## Detailed mode — deps.dev data (`src/depsdev.rs`)
 
 Detailed mode is opt-in (`--detailed`, plus `--vuln-details` for tier 2) and
-the only tests here that touch the network are none: every one runs against
-fixture JSON or a temp-directory cache.
+the only tests here that touch the network are none external: every one runs against
+fixture JSON, a temp-directory cache, or a loopback test server.
 
 | Test | What it tests |
 |---|---|
@@ -149,6 +156,7 @@ fixture JSON or a temp-directory cache.
 | `collect_ids_dedups_via_caller` | Distinct advisory-id collection across packages; malformed JSON tolerated |
 | `cache_roundtrip_including_negative` | The disk cache writes and reads back, including cached 404 negatives; a missing cache dir is a universal miss and a no-op write |
 | `host_allowlist` | The transport policy: HTTPS to `api.deps.dev`/`api.osv.dev` only — look-alike hosts, plaintext, other schemes, userinfo tricks refused |
+| `redirects_are_not_followed` | Detailed-mode agents have redirects disabled: a local 302 to an off-allowlist host is an error and the redirect target is never contacted |
 
 ## Static-site export (`src/site/`)
 
@@ -160,8 +168,9 @@ fixture JSON or a temp-directory cache.
 | `queries_js_covers_every_constant_the_backend_needs` | The generated `queries.js` carries every read query + MERGE template the backend dispatches (hardcoded key list), and parses as JSON |
 
 The backend shim's endpoint contracts (meta/graph/history/usage/commits/update/query —
-advisories parsed only when `vulns > 0`, write-prefix refusal, `history_current: true`)
-are pinned in the `embedded_ui_wiring_smoke` node harness with a stubbed engine.
+advisories parsed only when `vulns > 0`, mutation-anywhere refusal in the console,
+`history_current: true`) are pinned in the `embedded_ui_wiring_smoke` node harness
+with a stubbed engine.
 
 ## End-to-end (`tests/integration.rs`)
 
