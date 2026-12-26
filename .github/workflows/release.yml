@@ -81,7 +81,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:GITHUB_REF_NAME.Substring(1)
-          $staging = "bomvoyage-v$version-${{ matrix.target }}"
+          $staging = "bomvoyage-v$version-${{ matrix.targets }}"
           New-Item -ItemType Directory -Path $staging | Out-Null
           Copy-Item "target/${{ matrix.targets }}/release/bomvoyage.exe" $staging
           Copy-Item README.md, SECURITY.md, LICENSE, THIRDPARTY-NOTICES.md $staging
