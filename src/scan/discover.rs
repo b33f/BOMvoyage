@@ -80,6 +80,11 @@ fn walk(
                 continue;
             }
             walk(root, &path, depth + 1, found)?;
+        } else if file_type.is_symlink() {
+            // A symlinked FILE can point anywhere on the operator's machine
+            // (git materializes 120000 entries as links): reading through it
+            // would disclose target content into the SBOM. Skip.
+            continue;
         } else {
             let rel = path
                 .strip_prefix(root)
@@ -128,5 +133,33 @@ mod tests {
         assert_eq!(kind_for("pnpm-lock.yaml"), Some(ManifestKind::PnpmLock));
         assert_eq!(kind_for("src/main.rs"), None);
         assert_eq!(kind_for("requirements.txt.bak"), None);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod symlink_tests {
+    use super::*;
+
+    /// Regression (CWE-59): a symlinked FILE whose name matches a manifest
+    /// (git materializes 120000 entries as links) must be skipped — reading
+    /// through it would disclose the target's content into the SBOM.
+    #[test]
+    fn walk_skips_symlinked_manifest_files() {
+        let dir = tempfile::tempdir().unwrap();
+        // A real manifest and a symlinked one pointing outside the checkout.
+        std::fs::write(dir.path().join("Cargo.toml"), "[package]\n").unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", sub.join("Cargo.toml")).unwrap();
+        let found = discover_manifests(dir.path()).unwrap();
+        let paths: Vec<&str> = found.iter().map(|m| m.path.as_str()).collect();
+        assert!(
+            paths.contains(&"Cargo.toml"),
+            "real manifest kept: {paths:?}"
+        );
+        assert!(
+            !paths.contains(&"sub/Cargo.toml"),
+            "symlinked manifest must be skipped: {paths:?}"
+        );
     }
 }

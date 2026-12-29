@@ -57,22 +57,77 @@ impl fmt::Display for ScanWarning {
                 commit,
                 reason,
             } => {
-                write!(f, "unparseable manifest {path} at {commit}: {reason}")
+                write!(
+                    f,
+                    "unparseable manifest {} at {}: {reason}",
+                    scrub(path),
+                    scrub(commit)
+                )
             }
             ScanWarning::FlatResolution { path, note } => {
-                write!(f, "flat resolution for {path}: {note}")
+                write!(f, "flat resolution for {}: {note}", scrub(path))
             }
             ScanWarning::ShallowClone => write!(
                 f,
                 "shallow clone: history may be truncated (run `git fetch --unshallow`)"
             ),
-            ScanWarning::CapHit { what, limit } => write!(f, "cap hit: {what} limited to {limit}"),
+            ScanWarning::CapHit { what, limit } => {
+                write!(f, "cap hit: {} limited to {limit}", scrub(what))
+            }
             ScanWarning::EmptyAuthor { commit } => write!(
                 f,
-                "commit {commit} has no author email; synthesized an identity"
+                "commit {} has no author email; synthesized an identity",
+                scrub(commit)
             ),
         }
     }
 }
 
 pub type ToolResult<T> = Result<T, ToolError>;
+
+/// Repo-controlled strings (manifest paths, ids) reach the terminal through
+/// warnings and progress lines. Strip control characters (C0, DEL, C1) so a
+/// hostile repo cannot inject escape sequences — output spoofing, cursor or
+/// title rewriting, OSC link tricks (CWE-117). Visible text is untouched.
+pub fn scrub(v: &str) -> String {
+    v.chars().filter(|c| !c.is_control()).collect()
+}
+
+#[cfg(test)]
+mod scrub_tests {
+    use super::*;
+
+    /// Regression (CWE-117): repo-controlled paths (a git tree entry may
+    /// carry ESC/CSI/OSC bytes, and `git log -z` hands them through raw)
+    /// must reach the terminal scrubbed — no control characters survive.
+    #[test]
+    fn warning_display_scrubs_control_bytes() {
+        let warning = ScanWarning::CapHit {
+            what: "manifest \u{1b}]0;pwned\u{7}/Cargo.toml over cap".into(),
+            limit: 64,
+        };
+        let text = warning.to_string();
+        assert!(!text.chars().any(|c| c.is_control()), "got {text:?}");
+        assert!(text.contains("]0;pwned/Cargo.toml"), "text kept: {text:?}");
+
+        let warning = ScanWarning::UnparseableManifest {
+            path: "dir/\u{1b}[2J/pkg-lock.json".into(),
+            commit: "abc123".into(),
+            reason: "bad".into(),
+        };
+        let text = warning.to_string();
+        assert!(!text.chars().any(|c| c.is_control()), "got {text:?}");
+
+        let warning = ScanWarning::FlatResolution {
+            path: "\u{1b}]8;;http://evil\u{7}uv.lock\u{1b}]8;;\u{7}".into(),
+            note: "n".into(),
+        };
+        let text = warning.to_string();
+        assert!(!text.chars().any(|c| c.is_control()), "got {text:?}");
+        assert!(text.contains("uv.lock"), "filename kept: {text:?}");
+
+        // scrub is public: the same helper guards other terminal sinks.
+        assert_eq!(scrub("plain/Cargo.toml"), "plain/Cargo.toml");
+        assert_eq!(scrub("a\u{0}b\u{7f}c\u{9f}"), "abc");
+    }
+}

@@ -163,7 +163,10 @@ findings:
   crates.io (API outage, removed release) blocks the merge rather than
   bypassing it. PRs still cooling off are skipped and re-checked by a daily
   scheduled tick, so they merge automatically once their versions are old
-  enough.
+  enough. The cool-off covers crates only: a Dependabot PR that changes
+  anything under `.github/workflows/` is **never auto-merged** — an Actions
+  bump has no lockfile diff for the window to attach to, so those PRs always
+  get human review (and every workflow pins its actions by commit SHA).
 - **Release binaries carry signed build provenance**: every release artifact is
   attested with a Sigstore-based build provenance statement from GitHub's
   public OIDC. Anyone can verify a downloaded binary was built by this

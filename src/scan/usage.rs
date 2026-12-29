@@ -325,6 +325,11 @@ fn walk_sources(
                 continue;
             }
             walk_sources(root, &path, depth + 1, languages, files)?;
+        } else if file_type.is_symlink() {
+            // A symlinked source file can point anywhere on the operator's
+            // machine; scanning through it would disclose target content.
+            // Mirrors discover.rs's skip.
+            continue;
         } else {
             let rel = path
                 .strip_prefix(root)
@@ -484,5 +489,26 @@ const r = myrequire('not-a-module');
             Some("pkg:golang/github.com/foo@v1")
         );
         assert_eq!(longest_prefix(&by_key, "github.com/nope"), None);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod symlink_tests {
+    use super::*;
+
+    /// Regression (CWE-59): a symlinked source file must not be read — the
+    /// link can point anywhere on the operator's machine.
+    #[test]
+    fn walk_sources_skips_symlinked_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("main.rs"), "use serde::Serde;\n").unwrap();
+        std::os::unix::fs::symlink("/etc/hosts", src.join("evil.rs")).unwrap();
+        let mut files = Vec::new();
+        walk_sources(dir.path(), &src, 0, &["rs"], &mut files).unwrap();
+        let rels: Vec<&str> = files.iter().map(|(r, _)| r.as_str()).collect();
+        assert!(rels.contains(&"src/main.rs"), "real source kept: {rels:?}");
+        assert!(!rels.contains(&"src/evil.rs"), "symlink skipped: {rels:?}");
     }
 }
