@@ -13,6 +13,9 @@
 #
 # Fail closed: a version that cannot be resolved on crates.io (API outage,
 # removed version) blocks the merge rather than bypassing the window.
+# The cool-off covers crates only: PRs that touch .github/workflows/ (e.g.
+# an Actions bump, whose versions don't appear in Cargo.lock) are never
+# auto-merged — they always get human review.
 #
 # Merge is still gated on the full required check set (branch protection):
 # build + test on all three OSes, lint, CodeQL, and the cargo-deny `deps`
@@ -42,7 +45,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -76,6 +79,15 @@ jobs:
             url=$(gh pr view "$num" --json url --jq .url)
             base=$(gh pr view "$num" --json baseRefName --jq .baseRefName)
             git fetch -q origin "pull/$num/head:pr-$num"
+
+            # Never auto-merge changes to the workflows themselves. An
+            # Actions bump has no Cargo.lock diff (so no cool-off would
+            # apply below), and a poisoned action release must not enter
+            # through this loop — route those PRs to human review.
+            if git diff --no-color "origin/$base...pr-$num" --name-only | grep -q '^\.github/workflows/'; then
+              echo "PR #$num: touches .github/workflows — requires human review, skipping."
+              return 0
+            fi
 
             # Dependency (name, version) pairs introduced by this PR: the new
             # side of the Cargo.lock diff, keyed off the nearest preceding

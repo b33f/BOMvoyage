@@ -508,7 +508,13 @@ pub fn apply_command() -> ToolResult<()> {
             exe.display()
         ))
     })?;
-    if let Err(e) = install_binary(&binary, &exe) {
+    let install = install_binary(&binary, &exe);
+    // The staged copy is no longer needed either way; the private staging
+    // directory goes with it (best effort).
+    if let Some(staging) = binary.parent() {
+        let _ = std::fs::remove_dir_all(staging);
+    }
+    if let Err(e) = install {
         // best effort rollback
         let _ = std::fs::rename(&old, &exe);
         return Err(e);
@@ -578,6 +584,51 @@ fn hex(digest: &[u8]) -> String {
     digest.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// A private, randomized staging directory for the extracted binary: mode
+/// 0700 (unix) and an unguessable name created with O_EXCL semantics (the
+/// create fails if it already exists — the attacker cannot plant it first
+/// on a shared /tmp, nor guess the name to race the window between
+/// extraction and install). A fixed name derived from the public release
+/// tag and the PID would let a same-host account do exactly that (CWE-377).
+fn make_staging_dir(tag: &str) -> ToolResult<PathBuf> {
+    let base = std::env::temp_dir();
+    for _ in 0..8 {
+        let entropy = format!(
+            "{}:{}:{}",
+            tag,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        );
+        let dir = base.join(format!(
+            "bomvoyage-update-{}",
+            &hex(&Sha256::digest(entropy.as_bytes()))[..24]
+        ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => return Ok(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Ok(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Err(ToolError::Other(
+        "could not create a private staging directory for the update".into(),
+    ))
+}
+
 /// Extract the `bomvoyage[.exe]` entry from the downloaded archive into a
 /// temporary file with executable permissions.
 fn extract_binary(archive: &[u8], archive_name: &str, tag: &str) -> ToolResult<PathBuf> {
@@ -586,13 +637,7 @@ fn extract_binary(archive: &[u8], archive_name: &str, tag: &str) -> ToolResult<P
     } else {
         "bomvoyage"
     };
-    let staging = std::env::temp_dir().join(format!(
-        "bomvoyage-update-{}-{}",
-        tag.trim_start_matches('v'),
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging)?;
+    let staging = make_staging_dir(tag)?;
 
     if archive_name.ends_with(".tar.gz") {
         let gz = flate2::read::GzDecoder::new(std::io::Cursor::new(archive));
@@ -815,5 +860,37 @@ mod tests {
         assert!(!disabled(false));
         assert!(disabled(true)); // and still wins with a non-disabling value
         std::env::remove_var("BOMVOYAGE_NO_UPDATE_CHECK");
+    }
+}
+
+#[cfg(test)]
+mod staging_tests {
+    use super::*;
+
+    /// Regression (CWE-377): the update staging directory must be private
+    /// (0700) and unguessable — a fixed, predictable name in a shared /tmp
+    /// let a same-host attacker race the extraction. Repeated calls must
+    /// produce fresh directories (create fails on an existing name rather
+    /// than reusing it).
+    #[test]
+    #[cfg(unix)]
+    fn staging_dir_is_private_and_fresh_each_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let a = make_staging_dir("v9.9.9").expect("first staging dir");
+        let b = make_staging_dir("v9.9.9").expect("second staging dir");
+        assert_ne!(a, b, "names must be randomized, not reused");
+        for dir in [&a, &b] {
+            let mode = std::fs::metadata(dir)
+                .expect("staging dir exists")
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o700, "staging dir must be 0700: {dir:?}");
+            std::fs::remove_dir_all(dir).ok();
+        }
+        // The extracted binary lands inside the private dir it returns.
+        let dir = make_staging_dir("v9.9.9").unwrap();
+        std::fs::write(dir.join("bomvoyage"), b"binary").unwrap();
+        assert!(dir.join("bomvoyage").is_file());
+        std::fs::remove_dir_all(dir).ok();
     }
 }
